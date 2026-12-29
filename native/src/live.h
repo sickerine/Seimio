@@ -1,14 +1,14 @@
 #pragma once
 // Live: everything the catalog shows, fetched when the app starts, from the services themselves. Nothing is
-// baked into the app. The account's part (Continue Watching, every library item's watch state) comes from
-// Stremio's core (core.h).
+// baked into the app but the anime ids list it starts from (mappings.h), which it then keeps current. The
+// account's part (Continue Watching, every library item's watch state) comes from Stremio's core (core.h).
 //   rows     Cinemeta's top movies and series; posters, backdrops and logos from metahub
 //   cw       Stremio's continue-watching list and the library's other shows (`kept`), each title's art and
 //            facts from Cinemeta or the Kitsu addon; `library`: it is in the library (a title can be watched
 //            without being added)
 //   series   those shows' episodes, from the same metas, with watch state from Stremio's (the watched bitfield)
 //   season   AniList's current season and the shows still airing from earlier ones (AniChart's leftovers),
-//            each with its Kitsu fanart and logo (ARM maps AniList to Kitsu)
+//            each with its Kitsu fanart and logo (the anime ids list, mappings.h, maps AniList to Kitsu)
 //   airing   when those shows' episodes air (AniList, in the same pages), by the episode's id as Stremio has
 //            it: the calendar's library anime take their air time from it
 // The documents keep the shapes the catalog parses (Catalog::Data::load). Requests go through Net and the
@@ -23,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include "core.h"
+#include "mappings.h"
 #include "pictures.h"
 #include "resting.h"
 
@@ -44,7 +45,7 @@ public:
         query::All all;
         rows(docs, all.part());
         continueWatching(docs, all.part());
-        const auto now = seasonAt(QDate::currentDate());
+        const auto now = seasonAt(today());
         chartList(now.first, now.second, [docs, in = all.part(), now](const QJsonArray &shows) {
             docs->season = QJsonObject { { "season", now.first }, { "year", now.second } };
             docs->airing = airingOf(shows);
@@ -158,6 +159,8 @@ public:
         }, kept, [done](std::shared_ptr<const QJsonObject> meta, const query::Failure &) { done(meta ? *meta : QJsonObject()); });
     }
     static constexpr qint64 kKept = 10 * 60 * 1000;         // how long what was fetched is kept (Franchise's too)
+    // the app's day (Catalog.today, by resting.h: a preview's is fixed, so its season is too)
+    static QDate today() { return QDate::fromString(Episodes::today(), "yyyy-MM-dd"); }
     // the season a day is in, as AniList names it: Winter is December to February, under the year it ends in
     static QPair<QString, int> seasonAt(const QDate &day) {
         const int m = day.month();
@@ -330,7 +333,7 @@ private:
     void chartList(const QString &name, int year, std::function<void(QJsonArray)> done) {
         query::Options kept; kept.freshMs = kHours; kept.keepMs = 4 * kHours; kept.retries = 0;
         m_cache->fetch<QJsonArray>({ "chart-list", name, QString::number(year) }, [this, name, year](query::Call<QJsonArray> call) {
-            const auto now = seasonAt(QDate::currentDate());
+            const auto now = seasonAt(today());
             const bool leftovers = name == now.first && year == now.second;
             const int lastPage = leftovers ? 8 : 3;
             const QByteArray seasonQ = "query ($page: Int, $season: MediaSeason, $year: Int) { Page(page: $page, perPage: 50) { pageInfo { hasNextPage } media(season: $season, seasonYear: $year, type: ANIME, sort: POPULARITY_DESC) { " + fields() + " } } }";
@@ -403,25 +406,18 @@ private:
         });
     }
     // each show's Kitsu id (`kitsu`: "kitsu:N", the title Stremio's library knows it by; none when Kitsu
-    // doesn't have it): ARM maps AniList to Kitsu, 100 at a time
+    // doesn't have it), from the anime ids list (mappings.h)
     void kitsuIds(std::shared_ptr<QJsonArray> shows, std::function<void()> done) {
-        query::All all;
-        for (int from = 0; from < shows->size(); from += 100) {
-            QJsonArray ask;
-            for (int i = from; i < shows->size() && i < from + 100; i++) ask << QJsonObject { { "anilist", (*shows)[i].toObject().value("anilist") } };
-            request("https://arm.haglund.dev/api/v2/ids", QJsonDocument(ask).toJson(QJsonDocument::Compact), [shows, from, in = all.part()](const QByteArray &data, bool, int) {
-                const QJsonArray ids = QJsonDocument::fromJson(data).array();
-                for (int k = 0; k < ids.size(); k++) {
-                    const int kitsu = ids[k].toObject().value("kitsu").toInt();
-                    if (!kitsu) continue;
-                    QJsonObject s = (*shows)[from + k].toObject();
-                    s["kitsu"] = "kitsu:" + QString::number(kitsu);
-                    (*shows)[from + k] = s;
-                }
-                in();
-            });
-        }
-        all.then(done);
+        mappings::Mappings::with(this, [shows, done](mappings::Index::Ptr map) {
+            for (int k = 0; k < shows->size(); k++) {
+                QJsonObject s = (*shows)[k].toObject();
+                const int kitsu = map->ids("anilist", s.value("anilist").toInt()).value("kitsu").toInt();
+                if (!kitsu) continue;
+                s["kitsu"] = "kitsu:" + QString::number(kitsu);
+                (*shows)[k] = s;
+            }
+            done();
+        });
     }
     // each show's full-screen fanart and logo, which the Kitsu addon has (by its `kitsu`: kitsuIds first)
     void art(std::shared_ptr<QJsonArray> shows, std::function<void()> done) {

@@ -6,6 +6,7 @@ previews). `README.md` has the layout and how to build and run.
 ## Before every push of UI or performance changes
 
 Run `tools/check.sh` (`--mac` when the TV is off) and push only when it ends with "all checks passed".
+Finished, checked work is committed and pushed to `main` without asking (his words, 2026-12-29: "Always push").
 
 - The visual check renders fixed states and `tools/preview/gallery.qml` and `gallery2.qml` (every control in every state)
   and compares them with `tools/preview/baseline/`. A CHANGED state leaves the render and a brightened
@@ -327,10 +328,17 @@ request" counter, cache map, or retry loop:
   with the address and undefined-behaviour sanitizers and under macOS's `leaks`, and `check.sh` runs
   it. A new rule gets a test there first.
 
-Nothing is baked into the app: everything comes live from the services when it starts (`native/src/live.h`:
-Cinemeta, the Kitsu addon, AniList, ARM, metahub), and images go through a disk cache. Never add a fetched
-snapshot of data or art to make something look finished; the Mac's visual check alone replays recorded
-answers (`tools/preview/api/`) so its renders stay fixed.
+Everything comes live from the services when the app starts (`native/src/live.h`: Cinemeta, the Kitsu
+addon, AniList, metahub), and images go through a disk cache. Never add a fetched snapshot of data or art
+to make something look finished; the Mac's visual check alone replays recorded answers
+(`tools/preview/api/`) so its renders stay fixed. One thing is baked in, by his decision of 2026-12-29: the
+anime ids list (`native/data/anime-ids.json`, Fribb's anime-lists), which joins Kitsu, AniList, TVDB and
+IMDb ids. ARM, the service that served it, answered every id with an unrelated anime that day, and every
+anime opened as High School DxD. `native/src/mappings.h` owns it: every question about an anime's ids goes
+there and none to a service. The app checks Fribb for a newer list once a day, takes it only when it is
+fit, and keeps the last good one, so nobody has to maintain the baked-in copy; `tools/anime-ids.sh` takes a
+newer one when a build should start from it. The lab report's `mappings` says which list is in hand and how
+the last check went.
 
 The Stremio account is Stremio's own core (`core/`, Rust: `stremio-core` behind a C interface;
 `native/src/core.h`, `account.h`): signing in with a link code, the library, Continue Watching, watch
@@ -434,6 +442,8 @@ back to for the same picture: put the places in the one address.
 The lab's frame counter is blind while the panel is at 48 Hz (LG leaves it there after an HDR video):
 every gap is 20.8 ms, so nearly no frame counts and a tour reads "80 frames, 80 late". Run
 `tools/tour.sh play` first: an SDR video puts the panel back to 60 Hz.
+`check.sh` runs `play` fifth, so on such a panel its first four routes fail and the rest pass (2026-12-29:
+Home 65 late and 97 heavy, then 2 and 2 on the same build): run those four again before looking for a cause.
 
 The cursor on Continue Watching stays on its title when the row comes back in another order
 (`HomeScreen.take`): what has the focus is set whole, with the row, never by a place in it.

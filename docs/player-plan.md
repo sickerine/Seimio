@@ -32,7 +32,7 @@ scale, and checked against its current source:
 - Signs and songs against dialogue: mpv-sub-select's default rules (CogentRedTester/mpv-sub-select).
 - Online subtitles' languages: OpenSubtitles' own table (`export_languages.php`); anime episodes to IMDb
   through Stremio's Kitsu addon (as Torrentio maps them); anime or not through Fribb's anime-lists (the
-  community mapping Kometa and Jellyfin plugins use, served by ARM).
+  community mapping Kometa and Jellyfin plugins use, held by the app: `native/src/mappings.h`).
 - Image subtitles: ffmpeg's `pgssubdec.c` and `dvdsubdec.c`; MP4 text and edit lists: ffmpeg's `mov.c`.
 
 How the players that handle every format match a chosen language to a track (current source, read

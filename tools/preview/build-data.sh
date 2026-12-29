@@ -12,4 +12,5 @@ clang++ -std=c++17 -O2 -fPIC -shared -o "$OUT/libseimiodata.dylib" "$REPO/native
   "$REPO/core/target/release/libseimio_core.a" \
   -DQT_NO_DEBUG -DQT_PLUGIN -F"$QT/lib" -framework QtCore -framework QtQml -framework QtGui -framework QtNetwork -framework QtQuick -framework CoreFoundation
 printf 'module Seimio.Data\nplugin seimiodata\n' > "$OUT/qmldir"
+cp "$REPO/native/data/anime-ids.json" "$OUT/"      # the anime ids list the app ships with, read beside the plugin (mappings.h)
 rm -rf "$TMP"; echo "built $OUT/libseimiodata.dylib"

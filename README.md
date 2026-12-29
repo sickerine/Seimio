@@ -48,8 +48,8 @@ its owner, so the rest of the hold can't press anything in the menu.
 2. `third_party/libass/build.sh`, `core/build.sh` (Stremio's core, Rust), then `native/build.sh` (Docker; the
    webOS toolchain is cached in `~/Library/Caches/webos-sdk`).
 3. The app signs in to Stremio itself (a code to approve on a phone) and takes the account from Stremio's
-   core. Everything else it fetches live from the services when it starts (`native/src/live.h`); nothing
-   is baked in.
+   core. Everything else it fetches live from the services when it starts (`native/src/live.h`),
+   but for the anime ids list, which it ships with and keeps current (`native/src/mappings.h`).
 4. `python3 -I tools/lab-server.py &` then `tools/deploy.sh`.
 5. `tools/tour.sh home|calendar|show|menu|play|streams|player` drives the TV with the network remote and prints frame pacing.
 6. `tools/preview/build-data.sh` builds `Seimio.Data` for the Mac, then `tools/preview/shot.sh out.png`

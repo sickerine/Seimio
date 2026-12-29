@@ -3,11 +3,12 @@
 // Continue Watching or the calendar), with every season, part, film and special as an entry of its own: its
 // English title, logo, backdrop, poster, description, year and score. docs/anime-seasons.md has the survey
 // behind it.
-//  1. ARM maps the id to Kitsu, AniList and the TVDB show, then lists the show's entries with their TVDB
-//     season (0: specials and films; none: a long runner Kitsu keeps whole).
-//  2. AniList's SEQUEL links from the newest season add seasons ARM can't place yet (one announced with no
-//     day to start on is left out until it has one); an entry with no TVDB show of its own (a film ARM
-//     never mapped, as Dragon Ball Super: Super Hero) joins the show of its AniList prequel or sequel, and
+//  1. The anime ids list (mappings.h: Fribb's, which ARM served) maps the id to Kitsu, AniList and the TVDB
+//     show, then lists the show's entries with their TVDB season (0: specials and films; none: a long
+//     runner Kitsu keeps whole). A Kitsu title the list doesn't have is a page of its own Kitsu listing.
+//  2. AniList's SEQUEL links from the newest season add seasons the list can't place yet (one announced with no
+//     day to start on is left out until it has one); an entry with no TVDB show of its own (a film the
+//     list never mapped, as Dragon Ball Super: Super Hero) joins the show of its AniList prequel or sequel, and
 //     so do unmapped films and specials linked to any of the show's entries, and a side story of any
 //     format that no TVDB show has (among the specials: Tensura's two-episode Ramiris ONA).
 //  3. In parallel: each entry's Kitsu meta (episodes, logo, backdrop, poster, year), AniList for all the
@@ -36,6 +37,7 @@
 #include <functional>
 #include <memory>
 #include "live.h"
+#include "mappings.h"
 
 class Franchise : public QObject {
     Q_OBJECT
@@ -72,12 +74,13 @@ private:
         QVector<int> relatedKitsu;                       // the related shows' Kitsu ids, their metas in `kitsu` too
         QJsonObject only;                                // Cinemeta's meta, for a show Kitsu doesn't have (`cinemetaOnly`)
         std::function<void(Job &, const QString &)> end; // while it is fetched: how it ends ("": fetched, else why not)
+        mappings::Index::Ptr map;                        // the ids list it is put together from, throughout
     };
     query::Queries *m_cache;
     Net m_net;
     QJsonObject m_library, m_airing;
 
-    // the fetch of a title's query: ARM first, then as the top of the file says
+    // the fetch of a title's query: the ids list first, then as the top of the file says
     void fetch(const QString &sourceId, query::Call<Job> call) {
         auto job = std::make_shared<Job>(); job->sourceId = sourceId;
         job->end = [call](Job &done, const QString &why) {
@@ -85,11 +88,17 @@ private:
             Job fetched = done; fetched.end = nullptr;
             call.ok(fetched);
         };
-        const QString kind = sourceId.section(':', 0, 0), id = sourceId.section(':', 1, 1);
-        get("https://arm.haglund.dev/api/v2/ids?source=" + kind + "&id=" + id, [this, job](const QByteArray &body, bool ok) {
-            const QJsonObject ids = QJsonDocument::fromJson(body).object();
+        const QString kind = sourceId.section(':', 0, 0);
+        const int id = sourceId.section(':', 1, 1).toInt();
+        mappings::Mappings::with(this, [this, job, kind, id](mappings::Index::Ptr map) {
+            job->map = map;
+            const QJsonObject ids = map->ids(kind, id);
             job->picked = ids.value("kitsu").toInt();
-            if (!ok || ids.isEmpty()) { job->end(*job, "Not on Kitsu yet"); return; }
+            // A Kitsu title the list doesn't have (newer than it, or none could be read): its own Kitsu
+            // listing is its page, a season alone. (Never another title's: on 2026-12-29 ARM answered any
+            // id with the record it had served last, and every anime opened as High School DxD.)
+            if (ids.isEmpty() && kind == "kitsu" && id > 0) { job->picked = id; adopt(job, QJsonObject { { "kitsu", id }, { "thetvdb-season", QJsonValue() } }); return; }
+            if (ids.isEmpty()) { job->end(*job, "Not on Kitsu yet"); return; }
             if (!job->picked) { cinemetaOnly(job, ids.value("imdb").toString()); return; }
             job->imdb = ids.value("imdb").toString();
             const int tvdb = ids.value("thetvdb").toInt();
@@ -117,30 +126,28 @@ private:
     // Announced, with no day to start on: no season of a show yet, and nothing to list beside it (Tensura's
     // "4th Season Part 3", due some time in 2027, stood on its page as a Season 5 of thirty-three episodes)
     static bool undated(const QJsonObject &node) { return node.value("status").toString() == "NOT_YET_RELEASED" && !node.value("startDate").toObject().value("day").toInt(); }
-    // the TVDB show's entries (ARM), with `ids` among them if ARM doesn't list it there (a film or special as
-    // a special, anything else after the seasons)
+    // the TVDB show's entries (the list's), with `ids` among them if the list doesn't have it there (a film or
+    // special as a special, anything else after the seasons)
     void show(std::shared_ptr<Job> job, int tvdb, QJsonObject ids) {
         job->tvdb = tvdb;
-        get("https://arm.haglund.dev/api/v2/thetvdb?id=" + QString::number(tvdb), [this, job, ids](const QByteArray &body, bool ok) mutable {
-            job->entries = ok ? QJsonDocument::fromJson(body).array() : QJsonArray();
-            bool has = false; int best = -1;
-            // the franchise's name and art are the show's (Cinemeta by a season's IMDb id), not a film's
-            for (const QJsonValue &v : job->entries) if (v.toObject().value("thetvdb-season").toInt(0) != 0 || v.toObject().value("thetvdb-season").isNull())
-                if (!v.toObject().value("imdb").toString().isEmpty()) { job->imdb = v.toObject().value("imdb").toString(); break; }
-            for (const QJsonValue &v : job->entries) {
-                const QJsonObject e = v.toObject();
-                has = has || e.value("kitsu").toInt() == job->picked;
-                if (job->imdb.isEmpty()) job->imdb = e.value("imdb").toString();
-                const int season = e.value("thetvdb-season").toInt(-1);
-                if (season > best && e.value("anilist").toInt()) { best = season; job->tail = e.value("anilist").toInt(); }
-            }
-            if (!has) {
-                if (ids.value("thetvdb").toInt() != job->tvdb) { if (shortForm(ids.value("media").toString()) || ids.value("side").toBool()) ids["thetvdb-season"] = 0; else ids["appended"] = true; }
-                job->entries.append(ids);
-            }
-            if (!job->tail) job->tail = ids.value("anilist").toInt();
-            sequels(job, 0);
-        });
+        job->entries = job->map->show(tvdb);
+        bool has = false; int best = -1;
+        // the franchise's name and art are the show's (Cinemeta by a season's IMDb id), not a film's
+        for (const QJsonValue &v : job->entries) if (v.toObject().value("thetvdb-season").toInt(0) != 0 || v.toObject().value("thetvdb-season").isNull())
+            if (!v.toObject().value("imdb").toString().isEmpty()) { job->imdb = v.toObject().value("imdb").toString(); break; }
+        for (const QJsonValue &v : job->entries) {
+            const QJsonObject e = v.toObject();
+            has = has || e.value("kitsu").toInt() == job->picked;
+            if (job->imdb.isEmpty()) job->imdb = e.value("imdb").toString();
+            const int season = e.value("thetvdb-season").toInt(-1);
+            if (season > best && e.value("anilist").toInt()) { best = season; job->tail = e.value("anilist").toInt(); }
+        }
+        if (!has) {
+            if (ids.value("thetvdb").toInt() != job->tvdb) { if (shortForm(ids.value("media").toString()) || ids.value("side").toBool()) ids["thetvdb-season"] = 0; else ids["appended"] = true; }
+            job->entries.append(ids);
+        }
+        if (!job->tail) job->tail = ids.value("anilist").toInt();
+        sequels(job, 0);
     }
     // no TVDB show of its own: the show of what it belongs to on AniList, by its parent, then what it follows,
     // then what follows it, then a side story's; only released ones (a film can't follow a show that hasn't
@@ -159,7 +166,7 @@ private:
             QSet<int> parents;                                                // the ones it is a side story of
             const QJsonObject media = QJsonDocument::fromJson(body).object().value("data").toObject().value("Media").toObject();
             // What it is goes by AniList's format, as it does when a show's page sorts what is linked to
-            // it (`extras`): ARM calls Re:Zero's Break Time shorts specials and AniList a short series, and
+            // it (`extras`): the list calls Re:Zero's Break Time shorts specials and AniList a short series, and
             // the page listed them as related shows while opening one put it among Re:Zero's specials.
             QJsonObject mine = ids;
             if (!media.value("format").toString().isEmpty()) mine["media"] = media.value("format").toString();
@@ -192,19 +199,18 @@ private:
             }
             if (ranked.isEmpty()) { alone(); return; }
             std::stable_sort(ranked.begin(), ranked.end(), [](const QPair<int, int> &a, const QPair<int, int> &b) { return a.first < b.first; });
-            QJsonArray ask; for (const auto &r : ranked) ask << QJsonObject { { "anilist", r.second } };
-            send("https://arm.haglund.dev/api/v2/ids", QJsonDocument(ask).toJson(QJsonDocument::Compact), [this, job, mine, alone, parents](const QByteArray &body, bool) mutable {
-                for (const QJsonValue &v : QJsonDocument::fromJson(body).array())                // in the order asked
-                    if (const int host = v.toObject().value("thetvdb").toInt()) {
-                        if (parents.contains(v.toObject().value("anilist").toInt())) mine["side"] = true;
-                        show(job, host, mine);
-                        return;
-                    }
-                alone();
-            });
+            for (const auto &r : ranked) {                                    // in that order
+                const QJsonObject v = job->map->ids("anilist", r.second);
+                if (const int host = v.value("thetvdb").toInt()) {
+                    if (parents.contains(r.second)) mine["side"] = true;
+                    show(job, host, mine);
+                    return;
+                }
+            }
+            alone();
         });
     }
-    // AniList's next season after `job->tail` that ARM's TVDB show doesn't have (up to 3 in a row)
+    // AniList's next season after `job->tail` that the list's TVDB show doesn't have (up to 3 in a row)
     void sequels(std::shared_ptr<Job> job, int hop) {
         if (!job->tail || hop >= 3) { details(job); return; }
         send("https://graphql.anilist.co", graphql("{ Media(id:" + QString::number(job->tail) + "){ relations{ edges{ relationType node{ id type format status startDate{ day } } } } } }"),
@@ -217,16 +223,14 @@ private:
             }
             for (const QJsonValue &v : job->entries) if (next && v.toObject().value("anilist").toInt() == next) next = 0;
             if (!next) { details(job); return; }
-            get("https://arm.haglund.dev/api/v2/ids?source=anilist&id=" + QString::number(next), [this, job, hop, next](const QByteArray &body, bool ok) {
-                QJsonObject ids = QJsonDocument::fromJson(body).object();
-                if (!ok || !ids.value("kitsu").toInt()) { details(job); return; }
-                // (what follows is a show TVDB has apart: no season of this one. MONSTERS, a story set
-                // before One Piece, took One Piece in as its own second season of 1410 episodes.)
-                if (ids.value("thetvdb").toInt() && ids.value("thetvdb").toInt() != job->tvdb) { details(job); return; }
-                ids["appended"] = true;
-                job->entries.append(ids); job->tail = next;
-                sequels(job, hop + 1);
-            });
+            QJsonObject ids = job->map->ids("anilist", next);
+            if (!ids.value("kitsu").toInt()) { details(job); return; }
+            // (what follows is a show TVDB has apart: no season of this one. MONSTERS, a story set
+            // before One Piece, took One Piece in as its own second season of 1410 episodes.)
+            if (ids.value("thetvdb").toInt() && ids.value("thetvdb").toInt() != job->tvdb) { details(job); return; }
+            ids["appended"] = true;
+            job->entries.append(ids); job->tail = next;
+            sequels(job, hop + 1);
         });
     }
     // every entry's Kitsu meta, AniList for all the entries, Cinemeta for the franchise; then the show
@@ -244,7 +248,8 @@ private:
                 if (ok) job->kitsu[k] = QJsonDocument::fromJson(body).object().value("meta").toObject();
                 done();
             });
-        send("https://graphql.anilist.co", graphql("{ Page(perPage:50){ media(id_in:[" + anilist.join(',') + "]){ id status startDate{ day } title{ english romaji } averageScore description(asHtml:false) "
+        // (none to ask for, a Kitsu title the list doesn't have: AniList takes an empty id_in as no filter)
+        if (!anilist.isEmpty()) send("https://graphql.anilist.co", graphql("{ Page(perPage:50){ media(id_in:[" + anilist.join(',') + "]){ id status startDate{ day } title{ english romaji } averageScore description(asHtml:false) "
                     "relations{ edges{ relationType node{ id type format status episodes startDate{ day } title{ english romaji } coverImage{ large } } } } } } }"),
              [job, done = all.part()](const QByteArray &body, bool) {
             for (const QJsonValue &v : QJsonDocument::fromJson(body).object().value("data").toObject().value("Page").toObject().value("media").toArray())
@@ -258,10 +263,10 @@ private:
             });
         all.then([this, job] { extras(job); });
     }
-    // What AniList links to the entries that ARM doesn't place in this show: unmapped films and specials join
+    // What AniList links to the entries that the list doesn't place in this show: unmapped films and specials join
     // it (their Kitsu metas fetched too), other series are its related shows. Then the show.
     void extras(std::shared_ptr<Job> job) {
-        // (an entry ARM has in the show already, but only announced: no season yet either, unless it is
+        // (an entry the list has in the show already, but only announced: no season yet either, unless it is
         // the title that was opened)
         QJsonArray dated;
         for (const QJsonValue &v : job->entries) {
@@ -270,7 +275,7 @@ private:
         }
         job->entries = dated;
         QSet<int> known; for (const QJsonValue &v : job->entries) known << v.toObject().value("anilist").toInt();
-        QHash<int, QJsonObject> nodes; QHash<int, QString> relation; QJsonArray ask;
+        QHash<int, QJsonObject> nodes; QHash<int, QString> relation; QVector<int> ask;
         // In the entries' own order: a title linked from several of them is what the first calls it, and the
         // related titles keep that order. (Read in the order a hash happens to hold AniList's answers, which
         // differs every run, Shippuden's page said "Sequel" of Boruto on one run and "Alternative" on the
@@ -284,44 +289,41 @@ private:
                 const bool film = shortForm(n.value("format").toString()) && (r == "PREQUEL" || r == "SEQUEL" || r == "SIDE_STORY" || r == "PARENT");
                 const bool series = !shortForm(n.value("format").toString()) && (r == "PREQUEL" || r == "SEQUEL" || r == "SPIN_OFF" || r == "ALTERNATIVE" || r == "SIDE_STORY" || r == "PARENT");
                 if (!film && !series) continue;
-                nodes[id] = n; relation[id] = r; ask << QJsonObject { { "anilist", id } };
+                nodes[id] = n; relation[id] = r; ask << id;
             }
         if (ask.isEmpty()) { finish(job); return; }
-        send("https://arm.haglund.dev/api/v2/ids", QJsonDocument(ask).toJson(QJsonDocument::Compact), [this, job, nodes, relation](const QByteArray &body, bool) {
-            const QJsonArray ids = QJsonDocument::fromJson(body).array();
-            QVector<int> fetch; QSet<int> shows;
-            for (const QJsonValue &v : ids) {
-                QJsonObject e = v.toObject();
-                const int a = e.value("anilist").toInt(), k = e.value("kitsu").toInt(), tv = e.value("thetvdb").toInt();
-                if (!nodes.contains(a)) continue;
-                const QJsonObject n = nodes[a];
-                // (a side story no TVDB show has is one of this show's specials, unless it is a show of its
-                // own, `ownShow`: the same answer as when it is the title opened, `adopt`)
-                if (shortForm(n.value("format").toString()) || (!tv && relation[a] == "SIDE_STORY" && !ownShow(n))) {
-                    if (tv || !k) continue;                                   // another show's, or not playable
-                    e["thetvdb-season"] = 0; e["media"] = n.value("format").toString();
-                    job->entries.append(e); fetch << k;
-                } else if (k && !tv && relation[a] == "SEQUEL") {                  // what follows an entry, in no TVDB show yet: a season (as `adopt` has it)
-                    e["appended"] = true;
-                    job->entries.append(e); fetch << k;
-                // (another show, playable. A side story that is a show of its own is one with no TVDB show
-                // on either side too, where nothing else tells two titles apart: opened, it is its own page)
-                } else if (k && (tv != job->tvdb || (!tv && relation[a] == "SIDE_STORY" && ownShow(n))) && !(tv && shows.contains(tv))) {
-                    if (tv) shows << tv;
-                    const QJsonObject t = n.value("title").toObject();
-                    job->related << QVariantMap { { "id", "kitsu:" + QString::number(k) }, { "title", t.value("english").toString(t.value("romaji").toString()) },
-                                                  { "poster", n.value("coverImage").toObject().value("large").toString() }, { "relation", relation[a] } };
-                    job->relatedKitsu << k; fetch << k;
-                }
+        QVector<int> fetch; QSet<int> shows;
+        for (int asked : ask) {
+            QJsonObject e = job->map->ids("anilist", asked);
+            const int a = e.value("anilist").toInt(), k = e.value("kitsu").toInt(), tv = e.value("thetvdb").toInt();
+            if (!nodes.contains(a)) continue;
+            const QJsonObject n = nodes[a];
+            // (a side story no TVDB show has is one of this show's specials, unless it is a show of its
+            // own, `ownShow`: the same answer as when it is the title opened, `adopt`)
+            if (shortForm(n.value("format").toString()) || (!tv && relation[a] == "SIDE_STORY" && !ownShow(n))) {
+                if (tv || !k) continue;                                   // another show's, or not playable
+                e["thetvdb-season"] = 0; e["media"] = n.value("format").toString();
+                job->entries.append(e); fetch << k;
+            } else if (k && !tv && relation[a] == "SEQUEL") {                  // what follows an entry, in no TVDB show yet: a season (as `adopt` has it)
+                e["appended"] = true;
+                job->entries.append(e); fetch << k;
+            // (another show, playable. A side story that is a show of its own is one with no TVDB show
+            // on either side too, where nothing else tells two titles apart: opened, it is its own page)
+            } else if (k && (tv != job->tvdb || (!tv && relation[a] == "SIDE_STORY" && ownShow(n))) && !(tv && shows.contains(tv))) {
+                if (tv) shows << tv;
+                const QJsonObject t = n.value("title").toObject();
+                job->related << QVariantMap { { "id", "kitsu:" + QString::number(k) }, { "title", t.value("english").toString(t.value("romaji").toString()) },
+                                              { "poster", n.value("coverImage").toObject().value("large").toString() }, { "relation", relation[a] } };
+                job->relatedKitsu << k; fetch << k;
             }
-            query::All all;
-            for (int k : fetch)
-                get("https://anime-kitsu.strem.fun/meta/series/kitsu:" + QString::number(k) + ".json", [job, k, done = all.part()](const QByteArray &body, bool ok) {
-                    if (ok) job->kitsu[k] = QJsonDocument::fromJson(body).object().value("meta").toObject();
-                    done();
-                });
-            all.then([this, job] { finish(job); });
-        });
+        }
+        query::All all;
+        for (int k : fetch)
+            get("https://anime-kitsu.strem.fun/meta/series/kitsu:" + QString::number(k) + ".json", [job, k, done = all.part()](const QByteArray &body, bool ok) {
+                if (ok) job->kitsu[k] = QJsonDocument::fromJson(body).object().value("meta").toObject();
+                done();
+            });
+        all.then([this, job] { finish(job); });
     }
     // everything is fetched
     void finish(std::shared_ptr<Job> job) { job->end(*job, job->kitsu.contains(job->picked) ? QString() : QString("Couldn't load its episodes")); }

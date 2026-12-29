@@ -73,10 +73,16 @@ public:
     void send(const QString &url, const QByteArray &body, Done done, bool secret = false, const Headers &with = Headers()) {
         transfer(url, body, secret, 0, [done](const Reply &r) { done(r.body, r.ok, r.status); }, with);
     }
+    // A GET, once, with what came back whole, its headers too: for asking whether a list has changed
+    // since the one in hand (`with` an If-None-Match, a 304 when it hasn't; mappings.h).
+    struct Received { QByteArray body; int status = 0; bool ok = false; Headers headers; QString error; };
+    void get(const QString &url, const Headers &with, std::function<void(const Received &)> done) {
+        transfer(url, QByteArray(), false, 0, [done](const Reply &r) { done(Received { r.body, r.status, r.ok, r.headers, r.error }); }, with);
+    }
 
 private:
     // how a transfer ended; `final`: asking again would end the same (nothing in 20 s, not in the recordings)
-    struct Reply { QByteArray body; int status = 0; bool ok = false, final = false, cached = false; int waitMs = 0; QString error; };
+    struct Reply { QByteArray body; int status = 0; bool ok = false, final = false, cached = false; int waitMs = 0; QString error; Headers headers; };
     QString recording(const QString &url, const QByteArray &body) const {
         static const QString replay = qEnvironmentVariable("SEIMIO_REPLAY");
         return replay.isEmpty() || !m_recorded ? QString() : replay + "/" + QCryptographicHash::hash(url.toUtf8() + body, QCryptographicHash::Sha1).toHex() + ".json";
@@ -129,11 +135,7 @@ private:
             if (f.open(QIODevice::ReadOnly)) { Reply r; r.body = f.readAll(); r.status = 200; r.ok = true; return later(r); }
             if (!recordingNew()) { Reply none; none.final = true; none.error = "not recorded"; return later(none); }
         }
-        // (A host this Qt can't reach is asked through a relay, SEIMIO_VIA="host=http://127.0.0.1:port":
-        // the Mac's Qt fails the TLS handshake with arm.haglund.dev, where a franchise starts, so
-        // tools/franchises.sh runs one beside it.)
-        static const QStringList via = qEnvironmentVariable("SEIMIO_VIA").split('=');
-        QNetworkRequest r { QUrl(via.size() == 2 && url.startsWith("https://" + via[0] + "/") ? via[1] + url.mid(8 + via[0].size()) : url) };
+        QNetworkRequest r { QUrl(url) };
         r.setHeader(QNetworkRequest::UserAgentHeader, "seimio/0.1");
         r.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
         r.setPriority(priority > 0 ? QNetworkRequest::HighPriority : priority < 0 ? QNetworkRequest::LowPriority : QNetworkRequest::NormalPriority);
@@ -158,6 +160,7 @@ private:
             out.final = *late;
             out.error = *late ? QStringLiteral("nothing for 20 s") : reply->errorString();
             out.waitMs = qBound(0, reply->rawHeader("Retry-After").toInt(), 120) * 1000;
+            for (const auto &h : reply->rawHeaderPairs()) out.headers << h;
             if (out.ok && !file.isEmpty()) { QDir().mkpath(QFileInfo(file).path()); QFile f(file); if (f.open(QIODevice::WriteOnly)) f.write(out.body); }
             done(out);
         });

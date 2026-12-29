@@ -7,7 +7,7 @@ set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd); cd "$REPO"
 export PATH=~/.nvm/versions/node/v20.20.0/bin:$PATH
 mkdir -p app/native .lab/ipk .lab/reports
-cp native/out/libseimionative.so native/out/libseimiodata.so native/out/libass.so.9 native/out/qmldir app/native/
+cp native/out/libseimionative.so native/out/libseimiodata.so native/out/libass.so.9 native/out/qmldir native/out/anime-ids.json app/native/
 id=$(python3 -c "import json;print(json.load(open('app/appinfo.json'))['id'])")
 ver=$(python3 -c "import json;print(json.load(open('app/appinfo.json'))['version'])")
 # a fresh build number each time, or ares-install keeps the old files

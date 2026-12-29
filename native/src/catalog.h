@@ -391,7 +391,7 @@ public:
                 call.ok(Home { docs, std::make_shared<const Data>(Data::load(docs)) });
             });
         }, o);
-        if (m_seasonAsked.isEmpty()) { const auto now = Live::seasonAt(QDate::currentDate()); watchSeason(now.first, now.second); }
+        if (m_seasonAsked.isEmpty()) { const auto now = Live::seasonAt(Live::today()); watchSeason(now.first, now.second); }
     }
     // Continue Watching and the watch states again (a title played, another device, a sign-in); `loaded`
     // after. Home's query is invalidated: fetched again at once, a fetch under way replaced (two could
@@ -423,7 +423,7 @@ public:
         }
         return out;
     }
-    QVariantList seasons() const { return seasonsFrom(QDate::currentDate()); }
+    QVariantList seasons() const { return seasonsFrom(Live::today()); }
     Q_INVOKABLE QVariantList seasonsOn(const QString &day) const { return seasonsFrom(QDate::fromString(day, "yyyy-MM-dd")); }   // tests
     static QString seasonLabel(const QString &season, int year) { return season.left(1) + season.mid(1).toLower() + " " + QString::number(year); }
     // Shows another season on the Anime tab: as soon as it is in whole (its list and every show's art; at
@@ -496,6 +496,9 @@ public:
         pictures::Loader::with(pictures::Loader::app(), [this](pictures::Loader *l) { l->look([this](const QVariantMap &seen) { back([this, seen] { m_pictures = seen; }); }); });
         return m_pictures;
     }
+    // the anime ids list's (mappings.h): where the one in hand came from, how many entries and how old, and
+    // how the last check of Fribb for a newer one went
+    Q_INVOKABLE QVariantMap mappings() const { return mappings::Mappings::app()->look(); }
     // lets go of every picture the loader has on disk, so that the next view of each is a first view
     Q_INVOKABLE void forgetPictures() { pictures::Loader::with(pictures::Loader::app(), [](pictures::Loader *l) { l->forget(); }); }
     Q_INVOKABLE void tunePictures(int decoders, int onTheSide) { pictures::Loader::with(pictures::Loader::app(), [=](pictures::Loader *l) { l->tune(decoders, onTheSide); }); }

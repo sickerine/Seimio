@@ -38,6 +38,7 @@ docker run --rm -v ~/Library/Caches/webos-sdk:/sdk -v "$REPO":/repo -w /repo/nat
     -L/repo/tvlibs -l:libQt5Quick.so.5 -l:libQt5Qml.so.5 -l:libQt5Gui.so.5 -l:libQt5Network.so.5 -l:libQt5Core.so.5 -lpthread -ldl -lm -Wl,--allow-shlib-undefined -Wl,--gc-sections -Wl,--exclude-libs,ALL
   arm-webos-linux-gnueabi-strip --strip-unneeded out/libseimiodata.so      # the static library of the core comes with its symbols: 26 MB unstripped (no apostrophe in here: this script is one quoted string)
   cp src/qmldir out/
+  cp data/anime-ids.json out/      # the anime ids list the app ships with, read beside the plugin (mappings.h)
   cp /repo/third_party/libass/out/lib/libass.so.9.*.* out/libass.so.9
   arm-webos-linux-gnueabi-readelf -d out/libseimionative.so | grep -c NEEDED
   bash /repo/native/check-symbols.sh out/libseimionative.so out/libseimiodata.so

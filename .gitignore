@@ -13,6 +13,7 @@ app/stremio/
 app/native/
 .lab/
 tools/preview/imports/Seimio/Data/libseimiodata.dylib
+tools/preview/imports/Seimio/Data/anime-ids.json
 
 # keys
 app/qml/Secrets.qml

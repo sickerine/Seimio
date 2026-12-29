@@ -19,6 +19,7 @@
 #include <QJsonObject>
 #include <QUrlQuery>
 #include <QTimer>
+#include "mappings.h"
 #include "net.h"
 #include "store.h"
 #include <QSslSocket>
@@ -275,7 +276,6 @@ public:
                     if (!host.isEmpty()) m_wire.connectToHostEncrypted(host);
             });
         });
-        m_quick.idleMs = 4000;
     }
     static const QStringList &keys() {
         static const QStringList k = { "release", "shortName", "file", "res", "hdr", "bd", "seasonal", "version", "audio",
@@ -416,8 +416,8 @@ private:
         m_decision.stop(); m_link.stop();                   // (a choice or a link on its way is the video's before)
         m_videoId = videoId;
         beginResetModel(); m_all.clear(); m_rows.clear(); endResetModel();
-        const auto known = m_queries.peek<bool>({ "anime", videoId.section(':', 0, 0) });
-        m_anime = videoId.startsWith("kitsu:") || (known && *known); m_loading = true; m_failure.clear(); m_mix.clear();
+        const mappings::Index::Ptr map = mappings::Mappings::app()->now();      // (none yet: the list says so when it comes)
+        m_anime = videoId.startsWith("kitsu:") || (map && map->anime(videoId.section(':', 0, 0))); m_loading = true; m_failure.clear(); m_mix.clear();
         emit listChanged();
         m_list.watch({ "streams", videoId }, listing(type, videoId), kept(videoId == m_ahead ? kAhead : 0));
         m_list.retell();                                    // (each asking is answered, the same video asked for again too)
@@ -431,7 +431,7 @@ private:
     // A video's list as a query: the addon's streams read into items on a worker, and whether the video is
     // anime, asked alongside. (The ranking, the AI's rules and whose track choices the player uses go by
     // that: a Kitsu id is anime; an IMDb id is when the community anime mapping, Fribb's anime-lists
-    // through ARM, lists it.)
+    // (mappings.h), lists it.)
     query::Fetch<Listed> listing(const QString &type, const QString &videoId) {
         return [this, type, videoId](query::Call<Listed> call) {
             struct Got { QByteArray body; query::Failure why; bool ok = false, anime = false; };
@@ -452,16 +452,9 @@ private:
             });
         };
     }
-    // An IMDb id's show is anime or not, as the mapping answers: kept for the session, and when it
-    // couldn't be asked (ARM is given four seconds) not anime this once.
+    // An IMDb id's show is anime when the anime ids list has it (mappings.h)
     void isAnime(const QString &imdb, std::function<void(bool)> done) {
-        query::Options session; session.freshMs = session.keepMs = 24 * 60 * 60 * 1000; session.retries = 0;
-        m_queries.fetch<bool>({ "anime", imdb }, [this, imdb](query::Call<bool> call) {
-            query::Options once; once.keepMs = 0; once.retries = 0;
-            m_quick.read("https://arm.haglund.dev/api/v2/imdb?id=" + imdb, QByteArray(), once, [call](Read a, const query::Failure &why) {
-                if (good(a)) call.ok(!QJsonDocument::fromJson(a->body).array().isEmpty()); else call.fail(wrong(a, why));
-            });
-        }, session, [done](std::shared_ptr<const bool> anime, const query::Failure &) { done(anime && *anime); });
+        mappings::Mappings::with(this, [imdb, done](mappings::Index::Ptr map) { done(map->anime(imdb)); });
     }
     // an addon's response as stream items
     static QVector<Item> items(const QByteArray &body, bool anime) {
@@ -675,7 +668,6 @@ private:
     query::Queries m_queries { this };
     // (never from a preview's recordings: what it asks for carries the account's keys)
     Net m_net { &m_queries, this, &m_wire, false };
-    Net m_quick { &m_queries, this, &m_wire, false };   // ARM's: given four seconds, the list waits no longer for it
     query::Observer<Listed> m_list { &m_queries, [this](const query::Result<Listed> &r) { took(r); } };
     query::Observer<Decision> m_decision { &m_queries, [this](const query::Result<Decision> &r) { decided(r); } };
     query::Observer<QString> m_link { &m_queries, [this](const query::Result<QString> &r) { linked(r); } };

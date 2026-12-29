@@ -5,16 +5,13 @@
 # season is a season (one made of a single short entry that came after the last is named, to look at).
 # With no ids it takes AniList's most popular anime. Prints each show's tabs and what it found; exits 1
 # on a broken promise, and on a show or a related title that could not be put together.
-# (The Mac's Qt can't make a TLS connection to arm.haglund.dev, where a franchise starts, so a relay runs
-# beside it for the length of the run: tools/arm-relay.py.)
+# The anime ids list is the one the app has (native/src/mappings.h): the one it ships with, or a newer one
+# taken from Fribb on an earlier run.
 # usage: tools/franchises.sh [id...]     ids as the app has them: anilist:101280, kitsu:49235
 REPO=$(cd "$(dirname "$0")/.." && pwd); OUT="$REPO/.lab/franchises"; mkdir -p "$OUT"
-PORT=8099
-python3 -I "$REPO/tools/arm-relay.py" "$PORT" &
-relay=$!; trap 'kill $relay 2>/dev/null; wait $relay 2>/dev/null' EXIT; sleep 1
 run() {       # ids, comma separated: one line of JSON a franchise
   rm -rf "$OUT/account"; mkdir -p "$OUT/account"
-  SEIMIO_ACCOUNT="$OUT/account" SEIMIO_VIA="arm.haglund.dev=http://127.0.0.1:$PORT" perl -e 'alarm shift; exec @ARGV' 1800 \
+  SEIMIO_ACCOUNT="$OUT/account" perl -e 'alarm shift; exec @ARGV' 1800 \
     /opt/homebrew/opt/qt@5/bin/qml -I "$REPO/tools/preview/imports" -I "$REPO/app" "$REPO/tools/preview/franchise.qml" -- "$1" 2>&1 | sed -n 's/^qml: FRANCHISE //p'
 }
 ids=$(IFS=,; echo "$*")

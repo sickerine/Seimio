@@ -179,7 +179,7 @@ WebOSWindow {
     // The show a title in hand is of, all of it, as one key however it was reached (the Anime tab,
     // Continue Watching, the calendar, a search) and whichever season, film or special: its IMDb series,
     // else (an anime IMDb doesn't have) its first entry. None for a film on its own. (A show from one
-    // entry's meta, before its franchise is in, carries the same IMDb series: Kitsu's and ARM's agree.)
+    // entry's meta, before its franchise is in, carries the same IMDb series: Kitsu's and the ids list's agree.)
     function seriesOf(h) {
         if (!h || !h.show) return "";
         return h.show.imdb || (h.show.entries && h.show.entries.length ? h.show.entries[0].id : h.item.id);
@@ -617,6 +617,7 @@ WebOSWindow {
             return { layer: app.layer, row: home.row, dayOpen: home.dayOpen, scrolled: home.scrolled,
                      queries: catalog.queries(),            // what the data thread's cache holds and fetched (Catalog.queries)
                      pictures: catalog.pictures(),          // and the picture loader: where each picture came from, and how long it took
+                     mappings: catalog.mappings(),          // the anime ids list: where it came from, and how its last check went
                      season: { asked: catalog.seasonAsked, shown: catalog.seasonName },
                      anime: { view: anime.view, format: anime.format, sort: anime.sort, genre: anime.genre, row: anime.row, list: anime.menu },      // its controls, and the list that is dropped
                      focusItem: id(app.focusItem), displayItem: id(app.displayItem), held: id(app.held ? app.held.item : null),

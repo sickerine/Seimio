@@ -11,12 +11,13 @@ show page for "Reincarnated as a Sword" showed one season of 12 episodes when th
 what we found about joining them, from a survey of 600 anime (`tools/survey-anime-seasons.py`), run
 2026-11-17 on AniList's 300 most popular TV/ONA anime and on ranks 1001-1300.
 
-## The source: Fribb's anime-lists (ARM)
+## The source: Fribb's anime-lists
 
-ARM (arm.haglund.dev), which already maps AniList to Kitsu for the Anime tab, serves Fribb's
-anime-lists. Each entry carries its TVDB show (`thetvdb`), its season there (`thetvdb-season`, 0 for
-specials and movies) and, for a season split into parts, where the part starts (`episode_offset`).
-ARM also answers the other way: `GET /api/v2/thetvdb?id=` lists every entry of a show in one call.
+The app holds the list itself (`native/src/mappings.h`). It asked ARM (arm.haglund.dev), which serves the
+same list, until 2026-12-29, when ARM answered every id with an unrelated anime's record. Each entry carries its TVDB show (`thetvdb`), its season there (`thetvdb-season`, 0 for
+specials and movies) and, for a season split into parts, where the part starts (`episode_offset`,
+which the app does not read: parts are ordered by their dates).
+A TVDB show's entries are all of the list's with its id (`Index::show`).
 
 - Reincarnated as a Sword: both entries are TVDB 410378, seasons 1 and 2 (IMDb tt15483602).
 - Demon Slayer: TVDB 348545 holds the five TV arcs as seasons 1-5 and the Mugen Train and Infinity
@@ -61,7 +62,7 @@ ARM also answers the other way: `GET /api/v2/thetvdb?id=` lists every entry of a
    when it is the one opened (`adopt`), and they must give the same answer. They didn't: Tensura's
    two-episode Ramiris ONA was "related" on Tensura's page and "Season 5" of Tensura when opened, One
    Piece's MONSTERS its "Season 2", and Re:Zero's Break Time shorts related on one side and specials on
-   the other (ARM calls them specials, AniList a short series: AniList's format decides on both sides
+   the other (the list calls them specials, AniList a short series: AniList's format decides on both sides
    now). The rule, the same from both: a series joins a show as its next season (it follows one of its
    entries) or, a side story, among its specials; a film or a special goes with what it is linked to;
    anything else is a show of its own and is listed as related. And a title announced with no day to
@@ -86,5 +87,5 @@ ARM also answers the other way: `GET /api/v2/thetvdb?id=` lists every entry of a
 
 ## Cost of a show page
 
-One ARM call for the show's entries, one Kitsu addon call per season (in parallel), and AniList only for
-entries ARM can't place (4, 5). Fetched ahead while the selection rests, as the Anime tab does now.
+Nothing for the show's entries (the list is in memory), one Kitsu addon call per season (in parallel), and
+AniList only for entries the list can't place (4, 5). Fetched ahead while the selection rests, as the Anime tab does now.

@@ -5,6 +5,7 @@
 #include <QQmlNetworkAccessManagerFactory>
 #include "account.h"
 #include "catalog.h"
+#include "mappings.h"
 #include "party.h"
 #include "pictures.h"
 #include "streams.h"
@@ -46,6 +47,11 @@ public:
         if (!qEnvironmentVariableIsEmpty("SEIMIO_REPLAY") && !engine->networkAccessManagerFactory()) engine->setNetworkAccessManagerFactory(new FixedImages);
         // "image://art/...": the pictures that can be had from more than one place, and the backdrop's (pictures.h)
         engine->addImageProvider("art", new pictures::Provider);
+        // the anime ids list the app ships with, beside this plugin (on Android, where the plugin is linked in,
+        // among the app's resources), read from now on (mappings.h)
+        const QString here = baseUrl().toLocalFile();
+        mappings::Mappings::bundle(here.isEmpty() ? QStringLiteral(":/app/anime-ids.json") : here + "/anime-ids.json");
+        mappings::Mappings::app();
     }
 };
 

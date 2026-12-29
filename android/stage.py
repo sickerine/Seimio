@@ -13,6 +13,8 @@ repo, out, qsb, lab = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.
 shutil.rmtree(out / "app", ignore_errors=True)
 for part in ("qml", "Seimio"):
     shutil.copytree(repo / "app" / part, out / "app" / part)
+# the anime ids list the app ships with (native/src/mappings.h reads it at :/app/anime-ids.json here)
+shutil.copy(repo / "native" / "data" / "anime-ids.json", out / "app" / "anime-ids.json")
 # the modules only the LG has: the Mac previews' stand-ins, with Android's own (android/imports: the window,
 # and the player over mpv) in their place where it has one
 shutil.rmtree(out / "imports", ignore_errors=True)
